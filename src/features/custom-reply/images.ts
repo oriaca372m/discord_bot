@@ -2,7 +2,7 @@ import type * as discordjs from 'discord.js'
 
 import type { FeatureGlobalConfig } from 'Src/features/global-config'
 import type { ObjectStorage } from 'Src/object-storage'
-import * as utils from 'Src/utils'
+import * as utils from '#/utils.ts'
 
 export function isValidImageId(id: string): boolean {
 	const validImageIdRegExp = /^[a-zA-Z0-9-_]{2,32}\.(png|jpg|jpeg|gif)$/
@@ -129,7 +129,7 @@ export class Images {
 			return
 		}
 
-		this._images.splice(index)
+		this._images.splice(index, 1)
 		await this.#objectStorage.unlink(this.#getImagePathById(id))
 
 		await this.gc.send(msg, 'customReply.images.removingComplete')
