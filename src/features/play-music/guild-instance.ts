@@ -9,6 +9,7 @@ import type { FeaturePlayMusic } from 'Src/features/play-music/'
 import type { MusicPlayResource } from 'Src/features/play-music/music'
 import { MusicAdder } from 'Src/features/play-music/music-adder'
 import { Playlist } from 'Src/features/play-music/playlist'
+import { PlaybackFailureCounter } from 'Src/features/play-music/playback-failure-counter'
 import { AddInteractor } from 'Src/features/play-music/interactor/interactor'
 
 class Connection {
@@ -17,8 +18,10 @@ class Connection {
 
 	#musicPlayResource: MusicPlayResource | undefined
 	#finalizeCalled = false
+	// 最後に停止した曲が、少しでも再生されたか
+	#hasPlayed = false
 
-	readonly onMusicStopped = new TypedEvent<void>()
+	readonly onMusicStopped = new TypedEvent<{ hasPlayed: boolean }>()
 	readonly onError = new TypedEvent<voice.AudioPlayerError>()
 
 	constructor(readonly channel: discordjs.BaseGuildVoiceChannel) {}
@@ -71,7 +74,7 @@ class Connection {
 
 		player.on(voice.AudioPlayerStatus.Idle, () => {
 			this.stop()
-			this.onMusicStopped.emit()
+			this.onMusicStopped.emit({ hasPlayed: this.#hasPlayed })
 		})
 
 		player.on('error', (error) => {
@@ -101,6 +104,8 @@ class Connection {
 			return
 		}
 
+		this.#hasPlayed = 0 < this.#musicPlayResource.audioResource.playbackDuration
+
 		try {
 			this.#musicPlayResource.audioResource.playStream.destroy()
 			this.#musicPlayResource.finalizer?.()
@@ -113,6 +118,7 @@ class Connection {
 export class GuildInstance {
 	#connection: Connection | undefined
 	readonly playlist: Playlist = new Playlist()
+	readonly #failureCounter = new PlaybackFailureCounter()
 
 	readonly #interactors: Set<AddInteractor> = new Set()
 	readonly #gc: FeatureGlobalConfig
@@ -124,19 +130,33 @@ export class GuildInstance {
 	#connect(channel: discordjs.BaseGuildVoiceChannel): void {
 		// TODO: エラーをユーザーに通知したい
 
-		this.#connection = new Connection(channel)
+		const connection = new Connection(channel)
+		this.#connection = connection
 		this.#connection.init().catch((e: unknown) => {
 			console.error(e)
 			this.stop()
 		})
 
-		this.#connection.onMusicStopped.on(() => {
+		this.#connection.onMusicStopped.on(({ hasPlayed }) => {
+			// 既に破棄された接続からの通知で、新しい接続の再生を止めないようにする
+			if (this.#connection !== connection) {
+				return
+			}
+
+			if (this.#failureCounter.record(hasPlayed, this.playlist.musics.length)) {
+				console.error('プレイリストの全ての曲が再生できなかったため、再生を終了します')
+				this.stop()
+				return
+			}
+
 			this.#next()
 		})
 		this.#connection.onError.on(console.error)
 	}
 
 	playOn(channel: discordjs.BaseGuildVoiceChannel, reuseCurrentConnection = true): void {
+		this.#failureCounter.reset()
+
 		if (reuseCurrentConnection && this.#connection?.channel.equals(channel)) {
 			this.#playCurrentMusic()
 			return
@@ -153,6 +173,7 @@ export class GuildInstance {
 			return false
 		}
 
+		this.#failureCounter.reset()
 		this.#playCurrentMusic()
 		return true
 	}
@@ -275,6 +296,7 @@ export class GuildInstance {
 			this.#connect(channel)
 		}
 
+		this.#failureCounter.reset()
 		this.#next()
 	}
 }
