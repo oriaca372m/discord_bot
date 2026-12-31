@@ -11,7 +11,7 @@
 
 . その中に `config` ディレクトリを作る
 
-. このリポジトリの `config/config-default.toml` を作った `config` ディレクトリにコピーする
+. このリポジトリの `config/messages-default.toml` を作った `config` ディレクトリにコピーする
 
 . このリポジトリの `config/features-example.toml` を作った `config` ディレクトリに `features.toml` としてコピーする
 
@@ -48,7 +48,7 @@ $ docker-compose up
 |- assets
 |  `- chino.png
 |- config
-|  |- config-default.toml
+|  |- messages-default.toml
 |  `- features.toml
 `- docker-compose.yaml
 ....
